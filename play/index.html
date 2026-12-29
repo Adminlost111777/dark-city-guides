@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0A0E1A">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="screen-orientation" content="landscape">
+    <title>Play Detective: Dark City free in your browser</title>
+    <meta name="description" content="Play Detective: Dark City in your browser. Five noir cases to solve, no download needed.">
+    <link rel="canonical" href="https://adminlost111777.github.io/dark-city-guides/play/">
+    <link rel="icon" type="image/png" href="TemplateData/icon-192.png">
+    <link rel="apple-touch-icon" href="TemplateData/icon-192.png">
+    <link rel="manifest" href="TemplateData/manifest.webmanifest">
+    <style>
+      :root { --navy: #0A0E1A; --magenta: #FF2E88; --cyan: #2EE6FF; --paper: #E6E1D6; --accent: #F7E04B; }
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--navy);
+                   color: var(--paper); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+                   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+      #unity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block;
+                      background: var(--navy); touch-action: none; outline: none; }
+      .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+                 justify-content: center; gap: 22px; background: var(--navy); z-index: 10; text-align: center; padding: 16px; box-sizing: border-box; }
+      .overlay img { width: min(34vmin, 220px); height: auto; border-radius: 22%; box-shadow: 0 0 40px rgba(255,46,136,.35); }
+      .title { font-weight: 800; letter-spacing: .25em; font-size: clamp(14px, 3.2vmin, 22px); color: var(--paper); }
+      .title b { display: block; color: var(--magenta); font-size: clamp(26px, 7vmin, 52px); letter-spacing: .12em; margin-top: 4px; }
+      #progress { width: min(60vw, 360px); height: 6px; border-radius: 3px; background: rgba(230,225,214,.15); overflow: hidden; }
+      #progress-fill { width: 0; height: 100%; background: var(--cyan); transition: width .2s; }
+      #progress-text { font-size: 13px; opacity: .7; letter-spacing: .1em; }
+      #play-btn { display: none; font: 800 18px/1 system-ui, sans-serif; letter-spacing: .2em; color: var(--navy);
+                  background: var(--accent); border: 0; border-radius: 10px; padding: 18px 42px; cursor: pointer; }
+      #rotate { display: none; z-index: 20; }
+      #rotate .phone { width: 46px; height: 80px; border: 4px solid var(--paper); border-radius: 10px;
+                       animation: turn 1.8s ease-in-out infinite; }
+      @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+      /* Phones/tablets held upright: ask to rotate (the game UI is laid out for landscape). */
+      @media (orientation: portrait) and (pointer: coarse) { body.started:not(.in-app) #rotate { display: flex; } }
+      #error { display: none; position: fixed; left: 16px; right: 16px; bottom: 16px; background: #B3261E; color: #fff;
+               padding: 12px 16px; border-radius: 8px; z-index: 30; font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+
+    <div id="loader" class="overlay">
+      <img src="TemplateData/icon-512.png" alt="">
+      <div class="title">DETECTIVE<b>DARK CITY</b></div>
+      <div id="progress"><div id="progress-fill"></div></div>
+      <div id="progress-text">LOADING…</div>
+      <button id="play-btn" type="button">TAP TO PLAY</button>
+      <a href="../" style="color:var(--cyan);font-size:15px;padding:10px">Back to Dark City Guides</a>
+    </div>
+
+    <div id="rotate" class="overlay">
+      <div class="phone"></div>
+      <div class="title">ROTATE YOUR PHONE</div>
+      <div style="font-size:13px;opacity:.7">Dark City is played in landscape.</div>
+    </div>
+
+    <div id="error"></div>
+
+    <script>
+      const canvas = document.querySelector("#unity-canvas");
+      const loader = document.querySelector("#loader");
+      const fill = document.querySelector("#progress-fill");
+      const ptext = document.querySelector("#progress-text");
+      const playBtn = document.querySelector("#play-btn");
+      const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+      // Inside the Android app (?app=1) the activity already runs full screen and landscape-locked.
+      const inApp = /[?&]app=1/.test(location.search);
+      if (inApp) document.body.classList.add("in-app");
+
+      function showError(msg) { const e = document.querySelector("#error"); e.textContent = msg; e.style.display = "block"; }
+      function unityShowBanner(msg, type) { if (type === "error") showError(msg); else console.warn(msg); }
+
+      // Fullscreen + landscape lock. Browsers only allow both from inside a user gesture (a tap), and the
+      // orientation lock only works while fullscreen — so the "Tap to play" button does both at once.
+      async function goLandscape() {
+        try {
+          const el = document.documentElement;
+          if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } catch (e) { console.warn("Fullscreen refused:", e); }
+        try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); }
+        catch (e) { console.warn("Orientation lock refused:", e); }
+      }
+      // Leaving fullscreen (back gesture) drops the lock; the next tap on the game restores it.
+      canvas.addEventListener("pointerup", () => { if (isMobile && !inApp && !document.fullscreenElement) goLandscape(); });
+
+      // The big files are stored gzipped and in parts (GitHub's file size limit), so download, join and unpack them here.
+      const buildUrl = "Build";
+      const TOTAL = 87329050;
+      let received = 0;
+      function showLoad(p) {   // download is the first 85% of the bar, starting the game is the rest
+        fill.style.width = Math.round(p * 100) + "%";
+        ptext.textContent = p < .85 ? "DOWNLOADING… " + Math.round(received / 1e6) + " OF " + Math.round(TOTAL / 1e6) + " MB" : "STARTING… " + Math.round(p * 100) + "%";
+      }
+      async function getPart(url) {
+        for (let attempt = 1; ; attempt++) {
+          let got = 0;
+          try {
+            const r = await realFetch(url);
+            if (!r.ok) throw new Error(url + " " + r.status);
+            const reader = r.body.getReader(), chunks = [];
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done) return chunks;
+              chunks.push(value); got += value.length; received += value.length;
+              showLoad(Math.min(.849, received / TOTAL * .85));
+            }
+          } catch (e) { received -= got; if (attempt === 3) throw e; }
+        }
+      }
+      // Unity asks for these two files; answer with the parts, joined and unpacked as they arrive.
+      // Everything stays in memory: Blobs would need free disk space, and fail on a nearly full phone.
+      const PACKED = {
+        "WebGL.data": { name: "data", parts: 4, size: 113817669, type: "application/octet-stream" },
+        "WebGL.wasm": { name: "wasm", parts: 1, size: 55640225, type: "application/wasm" },
+      };
+      const realFetch = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const url = typeof input === "string" ? input : input.url || String(input);
+        const f = PACKED[url.split("?")[0].split("/").pop()];
+        if (!f) return realFetch(input, init);
+        let i = 0;
+        const packed = new ReadableStream({
+          async pull(c) {
+            if (i === f.parts) return c.close();
+            try { for (const chunk of await getPart(buildUrl + "/" + f.name + ".gz." + i++)) c.enqueue(chunk); }
+            catch (e) { showError("The download failed. Check your connection and reload the page."); c.error(e); }
+          },
+        });
+        return Promise.resolve(new Response(packed.pipeThrough(new DecompressionStream("gzip")),
+          { headers: { "Content-Type": f.type, "Content-Length": String(f.size) } }));
+      };
+
+      const config = {
+        arguments: [],
+        dataUrl: buildUrl + "/WebGL.data",
+        frameworkUrl: buildUrl + "/WebGL.framework.js",
+        codeUrl: buildUrl + "/WebGL.wasm",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Dark City Studio",
+        productName: "Detective Dark City",
+        productVersion: "0.1.0",
+        showBanner: unityShowBanner,
+        cacheControl: () => "no-store",   // the browser already caches the downloaded parts
+        // Saves and profiles are written to persistentDataPath; sync them to IndexedDB automatically.
+        autoSyncPersistentDataPath: true,
+      };
+      // Phones: cap the render resolution — full devicePixelRatio (often 3) costs far more than it shows.
+      if (isMobile) config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2.2);   // 3D resolution is tuned further at runtime (FrameGovernor)
+
+      const script = document.createElement("script");
+      script.src = buildUrl + "/WebGL.loader.js";
+      script.onload = () => {
+        if (!window.DecompressionStream) { showError("This browser is too old to run the game. Please update it, or use a recent Chrome, Edge, Firefox or Safari."); return; }
+        createUnityInstance(canvas, config, (p) => {
+          if (received >= TOTAL) showLoad(.85 + p * .15);
+        }).then((instance) => {
+          window.unityInstance = instance;
+          const start = () => { loader.style.display = "none"; document.body.classList.add("started"); canvas.focus(); };
+          if (isMobile && !inApp) {
+            document.querySelector("#progress").style.display = "none";
+            ptext.textContent = "Best played in landscape, full screen.";
+            playBtn.style.display = "block";
+            playBtn.addEventListener("click", async () => { await goLandscape(); start(); }, { once: true });
+          } else {
+            start();
+          }
+        }).catch((message) => showError(message));
+      };
+      script.onerror = () => showError("Could not load the game files.");
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

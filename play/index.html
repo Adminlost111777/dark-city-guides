@@ -90,7 +90,8 @@
 
       // The big files are stored gzipped and in parts (GitHub's file size limit), so download, join and unpack them here.
       const buildUrl = "Build";
-      const TOTAL = 87329050;
+      const VERSION = "2";   // raise with every new build, so browsers never mix cached files from two builds
+      const TOTAL = 87329180;
       let received = 0;
       function showLoad(p) {   // download is the first 85% of the bar, starting the game is the rest
         fill.style.width = Math.round(p * 100) + "%";
@@ -115,7 +116,7 @@
       // Unity asks for these two files; answer with the parts, joined and unpacked as they arrive.
       // Everything stays in memory: Blobs would need free disk space, and fail on a nearly full phone.
       const PACKED = {
-        "WebGL.data": { name: "data", parts: 4, size: 113817669, type: "application/octet-stream" },
+        "WebGL.data": { name: "data", parts: 4, size: 113817663, type: "application/octet-stream" },
         "WebGL.wasm": { name: "wasm", parts: 1, size: 55640225, type: "application/wasm" },
       };
       const realFetch = window.fetch.bind(window);
@@ -127,7 +128,7 @@
         const packed = new ReadableStream({
           async pull(c) {
             if (i === f.parts) return c.close();
-            try { for (const chunk of await getPart(buildUrl + "/" + f.name + ".gz." + i++)) c.enqueue(chunk); }
+            try { for (const chunk of await getPart(buildUrl + "/" + f.name + ".gz." + i++ + "?v=" + VERSION)) c.enqueue(chunk); }
             catch (e) { showError("The download failed. Check your connection and reload the page."); c.error(e); }
           },
         });
@@ -138,7 +139,7 @@
       const config = {
         arguments: [],
         dataUrl: buildUrl + "/WebGL.data",
-        frameworkUrl: buildUrl + "/WebGL.framework.js",
+        frameworkUrl: buildUrl + "/WebGL.framework.js?v=" + VERSION,
         codeUrl: buildUrl + "/WebGL.wasm",
         streamingAssetsUrl: "StreamingAssets",
         companyName: "Dark City Studio",
@@ -153,7 +154,7 @@
       if (isMobile) config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2.2);   // 3D resolution is tuned further at runtime (FrameGovernor)
 
       const script = document.createElement("script");
-      script.src = buildUrl + "/WebGL.loader.js";
+      script.src = buildUrl + "/WebGL.loader.js?v=" + VERSION;
       script.onload = () => {
         if (!window.DecompressionStream) { showError("This browser is too old to run the game. Please update it, or use a recent Chrome, Edge, Firefox or Safari."); return; }
         createUnityInstance(canvas, config, (p) => {

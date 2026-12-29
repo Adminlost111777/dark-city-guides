@@ -1,6 +1,6 @@
 {
-  "name": "Detective: Dark City",
-  "short_name": "Detective: Dark City",
+  "name": "Detective Dark City",
+  "short_name": "Detective Dark City",
   "start_url": "../index.html",
   "display": "fullscreen",
   "orientation": "landscape",
